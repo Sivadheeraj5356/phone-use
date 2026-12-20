@@ -24,9 +24,19 @@ jobs:
           python -m pip install --quiet pytest
           python -m pytest tests/ -q
 
+      - name: Enable KVM for the hosted runner
+        run: |
+          if [ -c /dev/kvm ]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm || sudo chgrp "$(id -gn)" /dev/kvm
+            test -w /dev/kvm || sudo chmod g+rw /dev/kvm
+          else
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
       - name: Real emulator integration smoke test
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-boot-timeout: 600
           api-level: 29
           target: default
           arch: x86_64
