@@ -3,6 +3,7 @@ from io import BytesIO
 import os
 import re
 import subprocess
+import time
 from xml.etree import ElementTree
 
 from PIL import Image
@@ -32,7 +33,17 @@ def main():
     device = ADBDevice(devices[0].serial)
     subprocess.run(["adb", "-s", device.serial, "shell", "am", "start", "-W",
                     "-a", "android.settings.SETTINGS"], check=True)
+    # Settings loads suggestions asynchronously on a fresh boot.
+    time.sleep(25)
     target = display_bounds(device)
+    for _ in range(3):
+        time.sleep(2)
+        current = display_bounds(device)
+        if current == target:
+            break
+        target = current
+    else:
+        raise RuntimeError("Settings layout did not settle")
     client = OpenAICompatibleClient(base_url="http://127.0.0.1:11434/v1",
                                     model="qwen2.5vl:3b", timeout=300)
     # Bound vision token cost on a CPU runner. Keep the entire screen visible.
