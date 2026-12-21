@@ -1,8 +1,11 @@
 """Single bounded screen-reading exercise on a disposable CI emulator."""
+from io import BytesIO
 import os
 import re
 import subprocess
 from xml.etree import ElementTree
+
+from PIL import Image
 
 from emulator_smoke import wait_for_boot, screenshot_with_retry, ui_hierarchy_with_retry
 from phone_use.adb import ADBDevice
@@ -32,12 +35,20 @@ def main():
     target = display_bounds(device)
     client = OpenAICompatibleClient(base_url="http://127.0.0.1:11434/v1",
                                     model="qwen2.5vl:3b", timeout=300)
+    # Bound vision token cost on a CPU runner. Keep the entire screen visible.
+    image = Image.open(BytesIO(screenshot_with_retry(device)))
+    image.thumbnail((480, 1024))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
     label = client.step(
-        system="Read the screenshot. Return only the exact visible row title for changing screen brightness. No explanation.",
-        history=[], screenshot_png=screenshot_with_retry(device), screen_text="",
+        system="You are navigating Android Settings. Which visible top-level category would you tap to change screen brightness? Output just the category title in English, without explanation or punctuation.",
+        history=[], screenshot_png=buffer.getvalue(), screen_text="Choose the category for screen brightness from this screenshot.",
     ).strip().strip('*."').lower()
-    if label != "display" or display_bounds(device) != target:
-        raise RuntimeError("Visual decision or live accessibility target did not match")
+    print("Visual response:", ascii(label[:64]))
+    if label != "display":
+        raise RuntimeError("Unexpected visual decision")
+    if display_bounds(device) != target:
+        raise RuntimeError("Screen changed during inference")
     print("Vision selected Display using screenshot only")
     device.tap(*target)
     root = ElementTree.fromstring(ui_hierarchy_with_retry(device))
